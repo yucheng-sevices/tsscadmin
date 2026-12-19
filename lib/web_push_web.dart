@@ -60,7 +60,16 @@ class WebPushService {
 
     _permissionInFlight = _requestPermissionInternal();
     try {
-      return await _permissionInFlight!;
+      final granted = await _permissionInFlight!;
+      if (granted && web.window.has('tsscObtainWebFcmToken')) {
+        try {
+          final rawToken = _tsscObtainWebFcmToken();
+          if (rawToken != null && rawToken.isA<JSPromise<JSAny?>>()) {
+            await (rawToken as JSPromise<JSAny?>).toDart;
+          }
+        } catch (_) {}
+      }
+      return granted;
     } finally {
       _permissionInFlight = null;
     }
@@ -72,23 +81,28 @@ class WebPushService {
         final raw = _tsscRequestNotifyPermission();
         if (raw != null) {
           if (raw.isA<JSBoolean>()) {
-            final granted = (raw as JSBoolean).toDart;
-            if (granted) return true;
+            if ((raw as JSBoolean).toDart) return true;
           } else if (raw.isA<JSPromise<JSAny?>>()) {
             final resolved = await (raw as JSPromise<JSAny?>).toDart;
             if (resolved != null && resolved.isA<JSBoolean>()) {
-              final granted = (resolved as JSBoolean).toDart;
-              if (granted) return true;
+              if ((resolved as JSBoolean).toDart) return true;
+            } else if (resolved != null && resolved.isA<JSString>()) {
+              if ((resolved as JSString).toDart.trim() == 'granted') {
+                return true;
+              }
             }
+          } else if (raw.isA<JSString>()) {
+            if ((raw as JSString).toDart.trim() == 'granted') return true;
           }
         }
-        // JS 端未明確回傳 true 時，以瀏覽器實際權限為準
-        final after = await queryPermissionState();
-        if (after == WebNotifyPermissionState.granted) return true;
       }
 
+      final afterJs = await queryPermissionState();
+      if (afterJs == WebNotifyPermissionState.granted) return true;
+      if (afterJs == WebNotifyPermissionState.denied) return false;
+
       final result = await web.Notification.requestPermission().toDart;
-      return result.toDart == 'granted';
+      return result.toDart.trim() == 'granted';
     } catch (_) {
       return await isPermissionGranted();
     }

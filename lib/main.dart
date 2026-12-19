@@ -1746,14 +1746,37 @@ class _AdminPortalPageState extends State<AdminPortalPage>
   }
 
   Future<void> _requestWebNotifyFromPrompt() async {
+    final stateBefore = kIsWeb
+        ? await WebPushService.queryPermissionState()
+        : WebNotifyPermissionState.unsupported;
+
+    if (stateBefore == WebNotifyPermissionState.denied) {
+      if (!mounted) return;
+      setState(() {
+        _webNotifyGranted = false;
+        _showWebNotifyPrompt = false;
+      });
+      _showToast('此網站先前已被封鎖通知，需在瀏覽器網站設定重設為允許');
+      return;
+    }
+
     final granted = await WebPushService.requestPermissionIfNeeded();
+    await _refreshWebNotifyPermissionState();
     if (!mounted) return;
+
+    final isGranted = granted || _webNotifyGranted;
     setState(() {
-      _webNotifyGranted = granted;
-      _showWebNotifyPrompt = !granted;
-      if (granted) _dismissedWebNotifyPrompt = false;
+      _webNotifyGranted = isGranted;
+      _showWebNotifyPrompt = !isGranted;
+      if (isGranted) _dismissedWebNotifyPrompt = false;
     });
-    _showToast(granted ? '已開啟瀏覽器通知' : '尚未開啟通知，可在瀏覽器網址列權限中手動允許');
+
+    if (isGranted) {
+      unawaited(_syncFcmTokenWithBackend());
+      _showToast('已開啟瀏覽器通知');
+    } else {
+      _showToast('尚未開啟通知');
+    }
   }
 
   TextEditingController _controllerFor(String id) {
