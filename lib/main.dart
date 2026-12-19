@@ -27,6 +27,22 @@ const String kFeedbackChannelId = 'tssc_feedback_channel';
 const Duration kInactiveLogoutDuration = Duration(days: 30);
 const Duration kForegroundAutoSyncInterval = Duration(seconds: 60);
 
+String _buildFeedbackNotificationBody({
+  required bool isAuthenticated,
+  required int newCount,
+  String? previewSummary,
+}) {
+  if (!isAuthenticated) {
+    return '你有新信件';
+  }
+  final clean = (previewSummary ?? '').trim();
+  if (clean.isEmpty) {
+    return '有 $newCount 筆新的學生意見待處理';
+  }
+  final shortPreview = clean.length > 48 ? '${clean.substring(0, 48)}…' : clean;
+  return '有 $newCount 筆新信件：$shortPreview';
+}
+
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (kIsWeb) return;
@@ -35,14 +51,21 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await MobileNotificationService.initBackgroundOnly();
 
     if (message.notification == null) {
+      final session = await SessionStorage.readSession();
+      final token = (session?['token'] ?? '').toString().trim();
+      final isAuthenticated = token.isNotEmpty;
+
       final title = (message.data['title'] ?? 'TSSC後台系統').toString().trim();
-      final body = (message.data['body'] ?? '有新的學生意見待處理').toString().trim();
-      if (title.isNotEmpty || body.isNotEmpty) {
-        await MobileNotificationService.showNewFeedbackNotification(
-          title: title.isEmpty ? 'TSSC後台系統' : title,
-          body: body.isEmpty ? '有新的學生意見待處理' : body,
-        );
-      }
+      final rawBody = (message.data['body'] ?? '').toString().trim();
+      final body = _buildFeedbackNotificationBody(
+        isAuthenticated: isAuthenticated,
+        newCount: 1,
+        previewSummary: isAuthenticated ? rawBody : null,
+      );
+      await MobileNotificationService.showNewFeedbackNotification(
+        title: title.isEmpty ? 'TSSC後台系統' : title,
+        body: body,
+      );
     }
   } catch (_) {}
 }
@@ -631,33 +654,41 @@ class _SyncStatusBanner extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x060F172A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 3.2,
-              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2563EB)),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w400,
-                color: Color(0xFF475569),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w400,
+                    color: Color(0xFF1E293B),
+                  ),
+                ),
               ),
+              const SizedBox(width: 12),
+              const Text(
+                'powered by admin system',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                  color: Color(0xFF64748B),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: const LinearProgressIndicator(
+              minHeight: 4,
+              backgroundColor: Color(0xFFE2E8F0),
+              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1E293B)),
             ),
           ),
         ],
@@ -1368,16 +1399,21 @@ class _AdminPortalPageState extends State<AdminPortalPage>
     _foregroundMessageSub = FirebaseMessaging.onMessage.listen((
       RemoteMessage msg,
     ) async {
-      if (!_isAuthenticated || _isLockedF001) return;
+      if (_isLockedF001) return;
       if (msg.notification == null) {
         final title = (msg.data['title'] ?? 'TSSC後台系統').toString().trim();
-        final body = (msg.data['body'] ?? '有新的學生意見待處理').toString().trim();
+        final rawBody = (msg.data['body'] ?? '').toString().trim();
+        final body = _buildFeedbackNotificationBody(
+          isAuthenticated: _isAuthenticated,
+          newCount: 1,
+          previewSummary: _isAuthenticated ? rawBody : null,
+        );
         await MobileNotificationService.showNewFeedbackNotification(
           title: title.isEmpty ? 'TSSC後台系統' : title,
-          body: body.isEmpty ? '有新的學生意見待處理' : body,
+          body: body,
         );
       }
-      if (mounted) {
+      if (mounted && _isAuthenticated) {
         await _loadAdminFeedbacks(
           silentAuthFailure: true,
           backgroundSync: true,
@@ -1567,9 +1603,18 @@ class _AdminPortalPageState extends State<AdminPortalPage>
         _hasInitializedPendingBaseline &&
         !forceReprocess &&
         newPendingIds.isNotEmpty) {
+      final firstNew = items.firstWhere(
+        (e) => !e.isReplied && newPendingIds.contains(e.id.trim()),
+        orElse: () => items.first,
+      );
+      final summary = '${firstNew.category}：${firstNew.content.trim()}';
       await WebPushService.showNewFeedbackNotification(
         title: 'TSSC後台系統',
-        body: '有 ${newPendingIds.length} 筆新的學生意見待處理',
+        body: _buildFeedbackNotificationBody(
+          isAuthenticated: _isAuthenticated,
+          newCount: newPendingIds.length,
+          previewSummary: summary,
+        ),
       );
     }
 
@@ -2598,9 +2643,19 @@ class _AdminPortalPageState extends State<AdminPortalPage>
                     ),
                     child: _isRefreshingList
                         ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            width: 72,
+                            height: 4,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(999),
+                              ),
+                              child: LinearProgressIndicator(
+                                backgroundColor: Color(0xFFE2E8F0),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Color(0xFF1E293B),
+                                ),
+                              ),
+                            ),
                           )
                         : const Text(
                             '重新整理',

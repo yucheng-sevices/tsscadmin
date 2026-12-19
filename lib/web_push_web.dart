@@ -3,13 +3,19 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
-enum WebNotifyPermissionState { granted, denied, prompt, unsupported }
+import 'web_push.dart' show WebNotifyPermissionState;
 
 @JS('tsscNotify')
 external JSAny? _tsscNotify(JSString title, JSString body);
 
 @JS('tsscRequestNotifyPermission')
 external JSAny? _tsscRequestNotifyPermission();
+
+@JS('tsscObtainWebFcmToken')
+external JSAny? _tsscObtainWebFcmToken();
+
+@JS('tsscSetAuthFlag')
+external JSAny? _tsscSetAuthFlag(JSBoolean isAuthenticated);
 
 class WebPushService {
   static Future<bool>? _permissionInFlight;
@@ -56,12 +62,16 @@ class WebPushService {
     try {
       if (web.window.has('tsscRequestNotifyPermission')) {
         final raw = _tsscRequestNotifyPermission();
-        if (raw != null && raw.isA<JSPromise<JSBoolean>>()) {
-          final granted = await (raw as JSPromise<JSBoolean>).toDart;
-          return granted.toDart;
-        }
-        if (raw != null && raw.isA<JSBoolean>()) {
+        if (raw == null) return false;
+        if (raw.isA<JSBoolean>()) {
           return (raw as JSBoolean).toDart;
+        }
+        if (raw.isA<JSPromise<JSAny?>>()) {
+          final resolved = await (raw as JSPromise<JSAny?>).toDart;
+          if (resolved != null && resolved.isA<JSBoolean>()) {
+            return (resolved as JSBoolean).toDart;
+          }
+          return resolved != null;
         }
       }
 
@@ -70,6 +80,38 @@ class WebPushService {
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<String?> obtainFcmToken() async {
+    try {
+      final state = await queryPermissionState();
+      if (state != WebNotifyPermissionState.granted) return null;
+      if (!web.window.has('tsscObtainWebFcmToken')) return null;
+
+      final raw = _tsscObtainWebFcmToken();
+      if (raw == null) return null;
+
+      JSAny? resolved = raw;
+      if (raw.isA<JSPromise<JSAny?>>()) {
+        resolved = await (raw as JSPromise<JSAny?>).toDart;
+      }
+      if (resolved == null || !resolved.isA<JSString>()) return null;
+
+      final token = (resolved as JSString).toDart.trim();
+      return token.isEmpty ? null : token;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> setAuthFlag(bool isAuthenticated) async {
+    try {
+      if (!web.window.has('tsscSetAuthFlag')) return;
+      final raw = _tsscSetAuthFlag(isAuthenticated.toJS);
+      if (raw != null && raw.isA<JSPromise<JSAny?>>()) {
+        await (raw as JSPromise<JSAny?>).toDart;
+      }
+    } catch (_) {}
   }
 
   static Future<void> showNewFeedbackNotification({
@@ -82,16 +124,18 @@ class WebPushService {
     try {
       if (web.window.has('tsscNotify')) {
         final raw = _tsscNotify(title.toJS, body.toJS);
-        if (raw != null && raw.isA<JSPromise<JSBoolean>>()) {
-          final ok = (await (raw as JSPromise<JSBoolean>).toDart).toDart;
-          if (ok) return;
-        } else if (raw != null && raw.isA<JSPromise<JSAny?>>()) {
-          await (raw as JSPromise<JSAny?>).toDart;
-          return;
-        } else if (raw != null && raw.isA<JSBoolean>()) {
-          if ((raw as JSBoolean).toDart) return;
-        } else if (raw != null) {
-          return;
+        if (raw != null) {
+          if (raw.isA<JSBoolean>()) {
+            if ((raw as JSBoolean).toDart) return;
+          } else if (raw.isA<JSPromise<JSAny?>>()) {
+            final resolved = await (raw as JSPromise<JSAny?>).toDart;
+            if (resolved == null) return;
+            if (resolved.isA<JSBoolean>() && (resolved as JSBoolean).toDart) {
+              return;
+            }
+          } else {
+            return;
+          }
         }
       }
 
