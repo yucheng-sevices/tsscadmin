@@ -1111,8 +1111,14 @@ class GasAdminApi {
       throw Exception('HTTP_$statusCode');
     }
     final trimmed = body.trim();
-    if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
-      throw Exception('GAS_HTML_RESPONSE');
+    if (trimmed.startsWith('<!DOCTYPE') ||
+        trimmed.startsWith('<html') ||
+        trimmed.startsWith('<HTML')) {
+      final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
+      final preview = compact.length > 140
+          ? compact.substring(0, 140)
+          : compact;
+      throw Exception('GAS_HTML_RESPONSE: $preview');
     }
     final decoded = jsonDecode(trimmed);
     if (decoded is Map<String, dynamic>) return decoded;
