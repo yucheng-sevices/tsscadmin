@@ -1,0 +1,36 @@
+{
+    "name": "TSSC ADMIN SYSTEM",
+    "short_name": "TSSC後台",
+    "start_url": ".",
+    "scope": ".",
+    "display": "standalone",
+    "background_color": "#F4F6F9",
+    "theme_color": "#1E293B",
+    "description": "胡志明市台灣學校學生會 TSSC 意見箱管理後台",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

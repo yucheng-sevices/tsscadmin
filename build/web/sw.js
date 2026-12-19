@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tssc-admin-pwa-v8';
+const CACHE_NAME = 'tssc-admin-pwa-v9';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -83,7 +83,7 @@ self.addEventListener('fetch', (event) => {
 
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req, { cache: 'no-store' })
+      fetch(req)
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
@@ -105,24 +105,36 @@ self.addEventListener('fetch', (event) => {
       url.pathname.endsWith(p)
     );
 
-    const fetchOpts = isCriticalEntry ? { cache: 'no-store' } : undefined;
+    if (isCriticalEntry) {
+      event.respondWith(
+        fetch(req)
+          .then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+            }
+            return res;
+          })
+          .catch(async () => (await caches.match(req)) || new Response('Offline', { status: 503 }))
+      );
+      return;
+    }
 
+    // 非入口靜態檔（assets / canvaskit / icons / chunks）：Cache First，背景更新
     event.respondWith(
-      fetch(req, fetchOpts)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches
-              .open(CACHE_NAME)
-              .then((cache) => cache.put(req, copy))
-              .catch(() => {});
-          }
-          return res;
-        })
-        .catch(async () => {
-          const cached = await caches.match(req);
-          return cached || new Response('Offline', { status: 503 });
-        })
+      caches.match(req).then((cached) => {
+        const networkFetch = fetch(req)
+          .then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => null);
+
+        return cached || networkFetch || new Response('Offline', { status: 503 });
+      })
     );
   }
 });
