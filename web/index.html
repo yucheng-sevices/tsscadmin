@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1E293B">
+  <meta name="description" content="胡志明市台灣學校學生會 TSSC 意見箱管理後台">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="TSSC後台">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>TSSC後台系統</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #F8FAFC;
+      color: #1E293B;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    #tssc-boot-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background-color: #F8FAFC;
+      color: #1E293B;
+      z-index: 9999;
+      transition: opacity 220ms ease;
+    }
+
+    #tssc-boot-splash.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .tssc-boot-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    .tssc-boot-spinner {
+      width: 24px;
+      height: 24px;
+      border: 3px solid rgba(30, 41, 59, 0.18);
+      border-top-color: #1E293B;
+      border-radius: 50%;
+      animation: tssc-spin 0.8s linear infinite;
+    }
+
+    @keyframes tssc-spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="tssc-boot-splash" aria-hidden="true">
+    <div class="tssc-boot-spinner"></div>
+    <div class="tssc-boot-title">TSSC後台系統</div>
+  </div>
+
+  <script src="flutter_bootstrap.js"></script>
+  <script>
+    (function () {
+      const splash = document.getElementById('tssc-boot-splash');
+      const hideSplash = () => {
+        if (!splash || splash.dataset.dismissed === '1') return;
+        splash.dataset.dismissed = '1';
+        splash.classList.add('is-hidden');
+        window.setTimeout(() => splash.remove(), 260);
+      };
+
+      window.addEventListener('flutter-first-frame', hideSplash, { once: true });
+      window.setTimeout(hideSplash, 4500);
+
+      async function getActiveSwRegistration() {
+        if (!('serviceWorker' in navigator)) return null;
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) return reg;
+          return await Promise.race([
+            navigator.serviceWorker.ready,
+            new Promise((resolve) => window.setTimeout(() => resolve(null), 1500)),
+          ]);
+        } catch (_) {
+          return null;
+        }
+      }
+
+      window.tsscRequestNotifyPermission = function () {
+        return new Promise((resolve) => {
+          try {
+            if (!('Notification' in window)) return resolve(false);
+            if (Notification.permission === 'granted') return resolve(true);
+            if (Notification.permission === 'denied') return resolve(false);
+
+            const result = Notification.requestPermission((perm) => {
+              resolve(perm === 'granted');
+            });
+            if (result && typeof result.then === 'function') {
+              result.then((perm) => resolve(perm === 'granted')).catch(() => resolve(false));
+            }
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      };
+
+      window.tsscNotify = async function (title, body) {
+        try {
+          if (!('Notification' in window)) return false;
+          if (Notification.permission !== 'granted') return false;
+
+          const safeTitle = title || 'TSSC後台系統';
+          const safeBody = body || '有新的學生意見待處理';
+          const reg = await getActiveSwRegistration();
+
+          if (reg && typeof reg.showNotification === 'function') {
+            await reg.showNotification(safeTitle, {
+              body: safeBody,
+              icon: 'icons/Icon-192.png',
+              badge: 'icons/Icon-192.png',
+              tag: 'tssc-feedback-alert',
+              renotify: true,
+              vibrate: [200, 100, 200],
+            });
+          } else {
+            new Notification(safeTitle, {
+              body: safeBody,
+              icon: 'icons/Icon-192.png',
+            });
+          }
+          return true;
+        } catch (_) {
+          return false;
+        }
+      };
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker
+            .register('sw.js', { updateViaCache: 'none' })
+            .then((reg) => {
+              reg.update().catch(() => {});
+              reg.addEventListener('updatefound', () => {
+                const newWorker = reg.installing;
+                if (!newWorker) return;
+                newWorker.addEventListener('statechange', () => {
+                  if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                    window.location.reload();
+                  }
+                });
+              });
+            })
+            .catch(() => {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
