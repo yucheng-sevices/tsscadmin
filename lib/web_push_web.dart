@@ -3,6 +3,8 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
+enum WebNotifyPermissionState { granted, denied, prompt, unsupported }
+
 @JS('tsscNotify')
 external JSAny? _tsscNotify(JSString title, JSString body);
 
@@ -12,22 +14,29 @@ external JSAny? _tsscRequestNotifyPermission();
 class WebPushService {
   static Future<bool>? _permissionInFlight;
 
-  static bool get _isNotificationSupported {
+  static Future<WebNotifyPermissionState> queryPermissionState() async {
     try {
-      return web.window.has('Notification');
+      final perm = web.Notification.permission.trim();
+      switch (perm) {
+        case 'granted':
+          return WebNotifyPermissionState.granted;
+        case 'denied':
+          return WebNotifyPermissionState.denied;
+        case 'default':
+          return WebNotifyPermissionState.prompt;
+        default:
+          return WebNotifyPermissionState.unsupported;
+      }
     } catch (_) {
-      return false;
+      return WebNotifyPermissionState.unsupported;
     }
   }
 
   static Future<bool> requestPermissionIfNeeded() async {
-    if (!_isNotificationSupported) return false;
-
-    try {
-      final perm = web.Notification.permission;
-      if (perm == 'granted') return true;
-      if (perm == 'denied') return false;
-    } catch (_) {
+    final state = await queryPermissionState();
+    if (state == WebNotifyPermissionState.granted) return true;
+    if (state == WebNotifyPermissionState.denied ||
+        state == WebNotifyPermissionState.unsupported) {
       return false;
     }
 
@@ -67,18 +76,21 @@ class WebPushService {
     required String title,
     required String body,
   }) async {
-    if (!_isNotificationSupported) return;
+    final state = await queryPermissionState();
+    if (state != WebNotifyPermissionState.granted) return;
 
     try {
-      if (web.Notification.permission != 'granted') return;
-
       if (web.window.has('tsscNotify')) {
         final raw = _tsscNotify(title.toJS, body.toJS);
-        if (raw != null && raw.isA<JSPromise<JSAny?>>()) {
+        if (raw != null && raw.isA<JSPromise<JSBoolean>>()) {
+          final ok = (await (raw as JSPromise<JSBoolean>).toDart).toDart;
+          if (ok) return;
+        } else if (raw != null && raw.isA<JSPromise<JSAny?>>()) {
           await (raw as JSPromise<JSAny?>).toDart;
           return;
-        }
-        if (raw != null) {
+        } else if (raw != null && raw.isA<JSBoolean>()) {
+          if ((raw as JSBoolean).toDart) return;
+        } else if (raw != null) {
           return;
         }
       }

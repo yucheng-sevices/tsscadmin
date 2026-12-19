@@ -1,6 +1,5 @@
 import 'dart:convert';
-
-import 'package:web/web.dart' as web;
+import 'dart:io';
 
 const Duration kInactiveLogoutDuration = Duration(days: 30);
 
@@ -117,12 +116,20 @@ class PersistedSessionData {
 }
 
 class SessionStorage {
-  static const String _storageKey = 'tssc_admin_session_v1';
+  static File? _sessionFile() {
+    try {
+      return File('${Directory.systemTemp.path}/tssc_repadmin_session.json');
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Future<PersistedSessionData?> read() async {
+    final file = _sessionFile();
+    if (file == null) return null;
     try {
-      final raw = web.window.localStorage.getItem(_storageKey);
-      if (raw == null || raw.trim().isEmpty) return null;
+      if (!await file.exists()) return null;
+      final raw = await file.readAsString();
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return null;
       return PersistedSessionData.fromJson(decoded);
@@ -132,9 +139,10 @@ class SessionStorage {
   }
 
   static Future<void> write(PersistedSessionData data) async {
+    final file = _sessionFile();
+    if (file == null) return;
     try {
-      final payload = jsonEncode(data.toJson());
-      web.window.localStorage.setItem(_storageKey, payload);
+      await file.writeAsString(jsonEncode(data.toJson()), flush: true);
     } catch (_) {}
   }
 
@@ -208,8 +216,12 @@ class SessionStorage {
   }
 
   static Future<void> clear() async {
+    final file = _sessionFile();
+    if (file == null) return;
     try {
-      web.window.localStorage.removeItem(_storageKey);
+      if (await file.exists()) {
+        await file.delete();
+      }
     } catch (_) {}
   }
 

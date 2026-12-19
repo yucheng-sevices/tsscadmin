@@ -25,7 +25,7 @@ const List<String> kDefaultPageUrl = [
 ];
 const String kFeedbackChannelId = 'tssc_feedback_channel';
 const Duration kInactiveLogoutDuration = Duration(days: 30);
-const Duration kForegroundAutoSyncInterval = Duration(seconds: 25);
+const Duration kForegroundAutoSyncInterval = Duration(seconds: 60);
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -106,7 +106,6 @@ class TsscAdminApp extends StatelessWidget {
   }
 }
 
-/// 無外框、2.5 秒手繪對稱縮小的 TSSC 與深灰 (#666666) 手繪 TSSC ADMIN SYSTEM，完成後接加載線再淡出
 class _ColdStartFadeUpSplash extends StatefulWidget {
   final bool visible;
   final VoidCallback? onCompleted;
@@ -479,7 +478,20 @@ class _OfflineFullScreenOverlayState extends State<_OfflineFullScreenOverlay>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
+    if (widget.visible) {
+      _pulseController.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _OfflineFullScreenOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible && !_pulseController.isAnimating) {
+      _pulseController.repeat(reverse: true);
+    } else if (!widget.visible && _pulseController.isAnimating) {
+      _pulseController.stop();
+    }
   }
 
   @override
@@ -490,120 +502,112 @@ class _OfflineFullScreenOverlayState extends State<_OfflineFullScreenOverlay>
 
   @override
   Widget build(BuildContext context) {
-    return Positioned.fill(
-      child: IgnorePointer(
-        ignoring: !widget.visible,
-        child: AnimatedOpacity(
-          opacity: widget.visible ? 1.0 : 0.0,
-          duration: widget.visible
-              ? Duration.zero
-              : const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          child: Material(
-            color: const Color(0xFFF4F6F9),
-            child: SafeArea(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AnimatedBuilder(
-                        animation: _pulseController,
-                        builder: (context, _) {
-                          final t = _pulseController.value;
-                          final ringScale = 0.88 + t * 0.24;
-                          final ringAlpha = (0.35 - t * 0.25).clamp(0.08, 0.35);
+    if (!widget.visible) return const SizedBox.shrink();
 
-                          return SizedBox(
-                            width: 148,
-                            height: 148,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Transform.scale(
-                                  scale: ringScale,
-                                  child: Container(
-                                    width: 132,
-                                    height: 132,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: const Color(0xFF2563EB)
-                                          .withValues(alpha: ringAlpha),
-                                    ),
-                                  ),
+    return Positioned.fill(
+      child: Material(
+        color: const Color(0xFFF4F6F9),
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedBuilder(
+                    animation: _pulseController,
+                    builder: (context, _) {
+                      final t = _pulseController.value;
+                      final ringScale = 0.88 + t * 0.24;
+                      final ringAlpha = (0.35 - t * 0.25).clamp(0.08, 0.35);
+
+                      return SizedBox(
+                        width: 148,
+                        height: 148,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Transform.scale(
+                              scale: ringScale,
+                              child: Container(
+                                width: 132,
+                                height: 132,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: const Color(0xFF2563EB)
+                                      .withValues(alpha: ringAlpha),
                                 ),
-                                Container(
-                                  width: 92,
-                                  height: 92,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: const Color(0xFFE2E8F0),
-                                    ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x140F172A),
-                                        blurRadius: 18,
-                                        offset: Offset(0, 6),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    Icons.wifi_off_rounded,
-                                    size: 42,
-                                    color: Color(0xFF1E293B),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        '目前沒有網際網路連線',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w400,
-                          color: Color(0xFF0F172A),
-                          decoration: TextDecoration.none,
+                            Container(
+                              width: 92,
+                              height: 92,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x140F172A),
+                                    blurRadius: 18,
+                                    offset: Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.wifi_off_rounded,
+                                size: 42,
+                                color: Color(0xFF1E293B),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        '請檢查 Wi-Fi 或行動數據，已為你保存斷網前的操作，恢復連線後將自動同步',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          height: 1.5,
-                          color: Color(0xFF64748B),
-                          decoration: TextDecoration.none,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      OutlinedButton.icon(
-                        onPressed: widget.onRetry,
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('立即重試'),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFF1E293B),
-                          side: const BorderSide(color: Color(0xFFCBD5E1)),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 11,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    '目前沒有網際網路連線',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w400,
+                      color: Color(0xFF0F172A),
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '請檢查 Wi-Fi 或行動數據，已為你保存斷網前的操作，恢復連線後將自動同步',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.5,
+                      color: Color(0xFF64748B),
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  OutlinedButton.icon(
+                    onPressed: widget.onRetry,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('立即重試'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFF1E293B),
+                      side: const BorderSide(color: Color(0xFFCBD5E1)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1111,6 +1115,8 @@ class _AdminPortalPageState extends State<AdminPortalPage>
   bool _isManualRefreshing = false;
   bool _isFlushingQueue = false;
   bool _googleSignInInitialized = false;
+  bool _showWebNotifyPrompt = false;
+  bool _dismissedWebNotifyPrompt = false;
   int _consecutiveNetworkFailures = 0;
   String _adminEmail = '';
   String _token = '';
@@ -1561,7 +1567,6 @@ class _AdminPortalPageState extends State<AdminPortalPage>
         _hasInitializedPendingBaseline &&
         !forceReprocess &&
         newPendingIds.isNotEmpty) {
-      await WebPushService.requestPermissionIfNeeded();
       await WebPushService.showNewFeedbackNotification(
         title: 'TSSC後台系統',
         body: '有 ${newPendingIds.length} 筆新的學生意見待處理',
@@ -1581,6 +1586,16 @@ class _AdminPortalPageState extends State<AdminPortalPage>
           .map((e) => Map<String, dynamic>.from(e))
           .toList(),
     );
+  }
+
+  Future<void> _requestWebNotifyFromPrompt() async {
+    final granted = await WebPushService.requestPermissionIfNeeded();
+    if (!mounted) return;
+    setState(() {
+      _showWebNotifyPrompt = false;
+      if (granted) _dismissedWebNotifyPrompt = false;
+    });
+    _showToast(granted ? '已開啟瀏覽器通知' : '尚未開啟通知，可在瀏覽器網址列權限中手動允許');
   }
 
   TextEditingController _controllerFor(String id) {
@@ -1806,11 +1821,10 @@ class _AdminPortalPageState extends State<AdminPortalPage>
         _isRefreshingList = false;
         _isManualRefreshing = false;
         _items = parsed;
+        if (kIsWeb && !_dismissedWebNotifyPrompt) {
+          _showWebNotifyPrompt = true;
+        }
       });
-
-      if (kIsWeb) {
-        unawaited(WebPushService.requestPermissionIfNeeded());
-      }
 
       _startAutoSyncTimer();
       unawaited(_syncFcmTokenWithBackend());
@@ -2037,6 +2051,7 @@ class _AdminPortalPageState extends State<AdminPortalPage>
       _isLoadingLogin = false;
       _isRefreshingList = false;
       _isManualRefreshing = false;
+      _showWebNotifyPrompt = false;
       _items = const [];
       _knownPendingIds = <String>{};
       _hasInitializedPendingBaseline = false;
@@ -2462,6 +2477,73 @@ class _AdminPortalPageState extends State<AdminPortalPage>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (kIsWeb && _showWebNotifyPrompt) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0A0F172A),
+                  blurRadius: 10,
+                  offset: Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              runAlignment: WrapAlignment.center,
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.notifications_active_outlined,
+                      color: Color(0xFF2563EB),
+                    ),
+                    SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        '開啟瀏覽器通知，有新的學生意見時會主動提醒你。',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _showWebNotifyPrompt = false;
+                        _dismissedWebNotifyPrompt = true;
+                      }),
+                      child: const Text('稍後再說'),
+                    ),
+                    const SizedBox(width: 6),
+                    ElevatedButton(
+                      onPressed: () => unawaited(_requestWebNotifyFromPrompt()),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E293B),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                      ),
+                      child: const Text('允許通知'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
           decoration: BoxDecoration(
