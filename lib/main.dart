@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show InternetAddress, SocketException;
+import 'dart:math' as math;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -640,10 +641,33 @@ class _OfflineFullScreenOverlayState extends State<_OfflineFullScreenOverlay>
   }
 }
 
-class _SyncStatusBanner extends StatelessWidget {
+class _SyncStatusBanner extends StatefulWidget {
   final String message;
 
   const _SyncStatusBanner({required this.message});
+
+  @override
+  State<_SyncStatusBanner> createState() => _SyncStatusBannerState();
+}
+
+class _SyncStatusBannerState extends State<_SyncStatusBanner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _strokeController;
+
+  @override
+  void initState() {
+    super.initState();
+    _strokeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _strokeController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -654,6 +678,13 @@ class _SyncStatusBanner extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -663,7 +694,7 @@ class _SyncStatusBanner extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  message,
+                  widget.message,
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w400,
@@ -683,18 +714,79 @@ class _SyncStatusBanner extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: const LinearProgressIndicator(
-              minHeight: 4,
-              backgroundColor: Color(0xFFE2E8F0),
-              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1E293B)),
-            ),
+          AnimatedBuilder(
+            animation: _strokeController,
+            builder: (context, _) {
+              return CustomPaint(
+                size: const Size(double.infinity, 14),
+                painter: _HandDrawnSyncStrokePainter(
+                  phase: _strokeController.value,
+                ),
+              );
+            },
           ),
         ],
       ),
     );
   }
+}
+
+class _HandDrawnSyncStrokePainter extends CustomPainter {
+  final double phase;
+
+  const _HandDrawnSyncStrokePainter({required this.phase});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+
+    final trackPath = Path();
+    const segments = 36;
+    for (var i = 0; i <= segments; i++) {
+      final t = i / segments;
+      final x = t * size.width;
+      final wave = math.sin(t * math.pi * 4) * 1.6;
+      final y = size.height * 0.5 + wave;
+      if (i == 0) {
+        trackPath.moveTo(x, y);
+      } else {
+        trackPath.lineTo(x, y);
+      }
+    }
+
+    final trackPaint = Paint()
+      ..color = const Color(0xFFE2E8F0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(trackPath, trackPaint);
+
+    final metrics = trackPath.computeMetrics().toList();
+    if (metrics.isEmpty) return;
+    final metric = metrics.first;
+    final totalLen = metric.length;
+    final segmentLen = totalLen * 0.34;
+    final start = (phase * (totalLen + segmentLen)) - segmentLen;
+    final end = start + segmentLen;
+
+    final clampedStart = start.clamp(0.0, totalLen);
+    final clampedEnd = end.clamp(0.0, totalLen);
+    if (clampedEnd <= clampedStart) return;
+
+    final activePath = metric.extractPath(clampedStart, clampedEnd);
+    final activePaint = Paint()
+      ..color = const Color(0xFF1E293B)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(activePath, activePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _HandDrawnSyncStrokePainter oldDelegate) =>
+      oldDelegate.phase != phase;
 }
 
 class MobileNotificationService {
@@ -1148,6 +1240,7 @@ class _AdminPortalPageState extends State<AdminPortalPage>
   bool _googleSignInInitialized = false;
   bool _showWebNotifyPrompt = false;
   bool _dismissedWebNotifyPrompt = false;
+  bool _webNotifyGranted = false;
   int _consecutiveNetworkFailures = 0;
   String _adminEmail = '';
   String _token = '';
@@ -1193,6 +1286,7 @@ class _AdminPortalPageState extends State<AdminPortalPage>
   }
 
   Future<void> _initWebSession() async {
+    await _refreshWebNotifyPermissionState();
     final consumedToken = _consumeWebFragmentToken();
     if (consumedToken != null && consumedToken.isNotEmpty) {
       _token = consumedToken;
@@ -1200,6 +1294,22 @@ class _AdminPortalPageState extends State<AdminPortalPage>
       return;
     }
     await _restoreSessionAndReprocess();
+  }
+
+  Future<void> _refreshWebNotifyPermissionState() async {
+    if (!kIsWeb) return;
+    try {
+      final state = await WebPushService.queryPermissionState();
+      final granted = state == WebNotifyPermissionState.granted;
+      if (!mounted) return;
+      setState(() {
+        _webNotifyGranted = granted;
+        if (granted) {
+          _showWebNotifyPrompt = false;
+          _dismissedWebNotifyPrompt = false;
+        }
+      });
+    } catch (_) {}
   }
 
   @override
@@ -1469,6 +1579,7 @@ class _AdminPortalPageState extends State<AdminPortalPage>
         _isAuthenticated &&
         _token.trim().isNotEmpty) {
       unawaited(_checkNetworkStatus(triggerSyncOnReconnect: true, fast: true));
+      unawaited(_refreshWebNotifyPermissionState());
       unawaited(
         SessionStorage.touchLastOpened(token: _token, adminEmail: _adminEmail),
       );
@@ -1569,6 +1680,7 @@ class _AdminPortalPageState extends State<AdminPortalPage>
         }
       });
 
+      unawaited(_refreshWebNotifyPermissionState());
       unawaited(
         SessionStorage.touchLastOpened(token: _token, adminEmail: _adminEmail),
       );
@@ -1637,7 +1749,8 @@ class _AdminPortalPageState extends State<AdminPortalPage>
     final granted = await WebPushService.requestPermissionIfNeeded();
     if (!mounted) return;
     setState(() {
-      _showWebNotifyPrompt = false;
+      _webNotifyGranted = granted;
+      _showWebNotifyPrompt = !granted;
       if (granted) _dismissedWebNotifyPrompt = false;
     });
     _showToast(granted ? '已開啟瀏覽器通知' : '尚未開啟通知，可在瀏覽器網址列權限中手動允許');
@@ -1858,6 +1971,7 @@ class _AdminPortalPageState extends State<AdminPortalPage>
             .toList(),
       );
 
+      await _refreshWebNotifyPermissionState();
       if (!mounted) return;
       setState(() {
         _adminEmail = email;
@@ -1866,9 +1980,8 @@ class _AdminPortalPageState extends State<AdminPortalPage>
         _isRefreshingList = false;
         _isManualRefreshing = false;
         _items = parsed;
-        if (kIsWeb && !_dismissedWebNotifyPrompt) {
-          _showWebNotifyPrompt = true;
-        }
+        _showWebNotifyPrompt =
+            kIsWeb && !_webNotifyGranted && !_dismissedWebNotifyPrompt;
       });
 
       _startAutoSyncTimer();
@@ -2522,7 +2635,7 @@ class _AdminPortalPageState extends State<AdminPortalPage>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (kIsWeb && _showWebNotifyPrompt) ...[
+        if (kIsWeb && _showWebNotifyPrompt && !_webNotifyGranted) ...[
           Container(
             margin: const EdgeInsets.only(bottom: 14),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -2642,20 +2755,26 @@ class _AdminPortalPageState extends State<AdminPortalPage>
                       ),
                     ),
                     child: _isRefreshingList
-                        ? const SizedBox(
-                            width: 72,
-                            height: 4,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(999),
-                              ),
-                              child: LinearProgressIndicator(
-                                backgroundColor: Color(0xFFE2E8F0),
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  Color(0xFF1E293B),
+                        ? const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xFF1E293B),
                                 ),
                               ),
-                            ),
+                              SizedBox(width: 7),
+                              Text(
+                                '同步中',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ],
                           )
                         : const Text(
                             '重新整理',

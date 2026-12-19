@@ -14,6 +14,9 @@ external JSAny? _tsscRequestNotifyPermission();
 @JS('tsscObtainWebFcmToken')
 external JSAny? _tsscObtainWebFcmToken();
 
+@JS('tsscClearWebFcmToken')
+external JSAny? _tsscClearWebFcmToken();
+
 @JS('tsscSetAuthFlag')
 external JSAny? _tsscSetAuthFlag(JSBoolean isAuthenticated);
 
@@ -36,6 +39,11 @@ class WebPushService {
     } catch (_) {
       return WebNotifyPermissionState.unsupported;
     }
+  }
+
+  static Future<bool> isPermissionGranted() async {
+    final state = await queryPermissionState();
+    return state == WebNotifyPermissionState.granted;
   }
 
   static Future<bool> requestPermissionIfNeeded() async {
@@ -62,23 +70,27 @@ class WebPushService {
     try {
       if (web.window.has('tsscRequestNotifyPermission')) {
         final raw = _tsscRequestNotifyPermission();
-        if (raw == null) return false;
-        if (raw.isA<JSBoolean>()) {
-          return (raw as JSBoolean).toDart;
-        }
-        if (raw.isA<JSPromise<JSAny?>>()) {
-          final resolved = await (raw as JSPromise<JSAny?>).toDart;
-          if (resolved != null && resolved.isA<JSBoolean>()) {
-            return (resolved as JSBoolean).toDart;
+        if (raw != null) {
+          if (raw.isA<JSBoolean>()) {
+            final granted = (raw as JSBoolean).toDart;
+            if (granted) return true;
+          } else if (raw.isA<JSPromise<JSAny?>>()) {
+            final resolved = await (raw as JSPromise<JSAny?>).toDart;
+            if (resolved != null && resolved.isA<JSBoolean>()) {
+              final granted = (resolved as JSBoolean).toDart;
+              if (granted) return true;
+            }
           }
-          return resolved != null;
         }
+        // JS 端未明確回傳 true 時，以瀏覽器實際權限為準
+        final after = await queryPermissionState();
+        if (after == WebNotifyPermissionState.granted) return true;
       }
 
       final result = await web.Notification.requestPermission().toDart;
       return result.toDart == 'granted';
     } catch (_) {
-      return false;
+      return await isPermissionGranted();
     }
   }
 
@@ -102,6 +114,16 @@ class WebPushService {
     } catch (_) {
       return null;
     }
+  }
+
+  static Future<void> clearDeviceToken() async {
+    try {
+      if (!web.window.has('tsscClearWebFcmToken')) return;
+      final raw = _tsscClearWebFcmToken();
+      if (raw != null && raw.isA<JSPromise<JSAny?>>()) {
+        await (raw as JSPromise<JSAny?>).toDart;
+      }
+    } catch (_) {}
   }
 
   static Future<void> setAuthFlag(bool isAuthenticated) async {
